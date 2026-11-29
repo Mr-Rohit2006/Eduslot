@@ -1,3 +1,4 @@
+
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
@@ -10,48 +11,57 @@ const University = require("./models/University");
 
 const app = express();
 
-// ─── CORS ─────────────────────────────────────────────────────────────────────
+// ─── CORS Configuration ─────────────────────────────────
+
 app.use(cors({
   origin: [
     "http://localhost:3000",
-    "https://eduslot-eosin.vercel.app/",
+    "https://eduslot-eosin.vercel.app",
     /\.vercel\.app$/
   ],
   methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"],
   credentials: true
 }));
+
 app.use(express.json());
 
-// ─── API Routes ───────────────────────────────────────────────────────────────
-app.use("/api/auth",       require("./routes/auth"));
-app.use("/api/university", require("./routes/university"));
-app.use("/api/teachers",   require("./routes/teacherManagement"));
-app.use("/api/students",   require("./routes/studentManagement"));
-app.use("/api/classes",    require("./routes/classRoutes"));
-app.use("/api/seat",       require("./routes/seat"));
+// ─── Seed Default Data ──────────────────────────────────
 
-app.get("/", (req, res) => {
-  res.send("EduSlot Smart Class API Running ✅");
-});
-
-// ─── Seed default data ────────────────────────────────────────────────────────
 const seedInitialData = async () => {
   try {
-    let defaultUniv = await University.findOne({ code: "STANFORD" });
+    let defaultUniv = await University.findOne({
+      code: "STANFORD"
+    });
+
     if (!defaultUniv) {
       defaultUniv = await University.create({
         name: "Stanford Academic University",
         code: "STANFORD",
         location: "Palo Alto, CA",
-        departments: ["Computer Science", "Electrical Engineering", "Business Administration", "Mechanical Engineering"]
+        departments: [
+          "Computer Science",
+          "Electrical Engineering",
+          "Business Administration",
+          "Mechanical Engineering"
+        ]
       });
+
       console.log("Seed: Created default Stanford University");
     }
 
-    const adminExists = await User.findOne({ email: "admin@eduslot.com" });
+    // ─── Create Super Admin ─────────────────
+
+    const adminExists = await User.findOne({
+      email: "admin@eduslot.com"
+    });
+
     if (!adminExists) {
-      const hashedAdminPassword = await bcrypt.hash("admin123", 10);
+      const hashedAdminPassword = await bcrypt.hash(
+        "admin123",
+        10
+      );
+
       await User.create({
         name: "System Administrator",
         email: "admin@eduslot.com",
@@ -60,12 +70,22 @@ const seedInitialData = async () => {
         universityId: defaultUniv._id,
         department: "Administration"
       });
-      console.log("Seed: Created Super Admin (admin@eduslot.com / admin123)");
+
+      console.log("Seed: Created Super Admin");
     }
 
-    const headExists = await User.findOne({ email: "head@stanford.edu" });
+    // ─── Create University Head ─────────────
+
+    const headExists = await User.findOne({
+      email: "head@stanford.edu"
+    });
+
     if (!headExists) {
-      const hashedHeadPassword = await bcrypt.hash("head123", 10);
+      const hashedHeadPassword = await bcrypt.hash(
+        "head123",
+        10
+      );
+
       const univHead = await User.create({
         name: "Dr. Robert Vance (Univ Administrator)",
         email: "head@stanford.edu",
@@ -74,14 +94,25 @@ const seedInitialData = async () => {
         universityId: defaultUniv._id,
         department: "Administration"
       });
+
       defaultUniv.adminHeadId = univHead._id;
       await defaultUniv.save();
-      console.log("Seed: Created University Administrator (head@stanford.edu / head123)");
+
+      console.log("Seed: Created University Administrator");
     }
 
-    const teacherExists = await User.findOne({ email: "teacher@stanford.edu" });
+    // ─── Create Teacher ─────────────────────
+
+    const teacherExists = await User.findOne({
+      email: "teacher@stanford.edu"
+    });
+
     if (!teacherExists) {
-      const hashedTeacherPassword = await bcrypt.hash("teacher123", 10);
+      const hashedTeacherPassword = await bcrypt.hash(
+        "teacher123",
+        10
+      );
+
       await User.create({
         name: "Prof. Alan Turing",
         email: "teacher@stanford.edu",
@@ -92,69 +123,194 @@ const seedInitialData = async () => {
         employeeId: "EMP-1001",
         designation: "Associate Professor"
       });
-      console.log("Seed: Created Teacher (teacher@stanford.edu / teacher123)");
+
+      console.log("Seed: Created Teacher");
     }
+
   } catch (err) {
     console.error("Seeding error:", err.message);
   }
 };
 
-// ─── MongoDB connection ───────────────────────────────────────────────────────
-// Vercel serverless: mongoose caches the connection across warm invocations.
-// A new connection is only opened when the function is cold-started.
-// console.log(process.env.MONGODB_URI);
-const MONGODB_URI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/eduslot";
 
-let isConnected = false;
+// ─── MongoDB Connection ─────────────────────────────────
+
+const MONGODB_URI = process.env.MONGODB_URI ||
+  "mongodb://127.0.0.1:27017/eduslot";
+
+let connectionPromise = null;
 
 const connectDB = async () => {
-  try {
-    console.log(process.env.MONGODB_URI);
-    await mongoose.connect(MONGODB_URI, {
-      serverSelectionTimeoutMS: 10000
-    });
 
-    isConnected = true;
-    console.log("MongoDB Connected Successfully");
-
-    await seedInitialData();
-
-  } catch (err) {
-    isConnected = false;
-    console.error("MongoDB connection failed:", err);
-    throw err;
+  // Already connected
+  if (mongoose.connection.readyState === 1) {
+    return;
   }
+
+  // Prevent multiple simultaneous connections
+  if (!connectionPromise) {
+    connectionPromise = mongoose.connect(MONGODB_URI, {
+      serverSelectionTimeoutMS: 10000
+    }).then(async () => {
+
+      console.log("MongoDB Connected Successfully");
+
+      await seedInitialData();
+
+    }).catch(error => {
+
+      connectionPromise = null;
+
+      console.error(
+        "MongoDB connection failed:",
+        error.message
+      );
+
+      throw error;
+    });
+  }
+
+  await connectionPromise;
 };
 
-// Connect before handling any request (works for both Render & Vercel)
-app.use(async (req, res, next) => {
+// Reset cached promise if connection is lost
+mongoose.connection.on("disconnected", () => {
+  connectionPromise = null;
+  console.log("MongoDB Disconnected");
+});
+
+
+// ─── Server Health Check API ────────────────────────────
+
+app.get("/api/health", async (req, res) => {
   try {
+
     await connectDB();
-    next();
-  } catch (err) {
-    console.error("MongoDB connection failed:", err.message);
-    res.status(500).json({ message: "Database connection error" });
+
+    const dbStatus = mongoose.connection.readyState;
+
+    res.status(dbStatus === 1 ? 200 : 503).json({
+      success: dbStatus === 1,
+      server: "Running",
+      database: dbStatus === 1
+        ? "Connected"
+        : "Disconnected",
+      readyState: dbStatus
+    });
+
+  } catch (error) {
+
+    res.status(503).json({
+      success: false,
+      server: "Running",
+      database: "Disconnected",
+      message: "Database connection failed"
+    });
+
   }
 });
 
-// ─── Start server (only when running directly, not on Vercel) ─────────────────
-// Vercel imports this file as a module — it must NOT call app.listen().
-// Render / local dev runs `node server.js` directly, so listen is needed there.
+
+// ─── Database Connection Middleware ─────────────────────
+
+app.use(async (req, res, next) => {
+  try {
+
+    await connectDB();
+
+    next();
+
+  } catch (error) {
+
+    console.error(
+      "MongoDB connection failed:",
+      error.message
+    );
+
+    res.status(500).json({
+      success: false,
+      message: "Database connection error"
+    });
+
+  }
+});
+
+
+// ─── Test Database Query API ────────────────────────────
+
+app.get("/api/test-db", async (req, res) => {
+  try {
+
+    const universities = await University.find()
+      .select("name code location")
+      .limit(5);
+
+    res.status(200).json({
+      success: true,
+      message: "Database data fetched successfully",
+      count: universities.length,
+      data: universities
+    });
+
+  } catch (error) {
+
+    res.status(500).json({
+      success: false,
+      message: error.message
+    });
+
+  }
+});
+
+
+// ─── Existing API Routes ───────────────────────────────
+
+app.use("/api/auth", require("./routes/auth"));
+
+app.use("/api/university", require("./routes/university"));
+
+app.use("/api/teachers", require("./routes/teacherManagement"));
+
+app.use("/api/students", require("./routes/studentManagement"));
+
+app.use("/api/classes", require("./routes/classRoutes"));
+
+app.use("/api/seat", require("./routes/seat"));
+
+
+// ─── Default Route ──────────────────────────────────────
+
+app.get("/", (req, res) => {
+  res.send("EduSlot Smart Class API Running ✅");
+});
+
+
+// ─── Start Server ───────────────────────────────────────
+
 if (require.main === module) {
+
   const PORT = process.env.PORT || 5000;
 
   const startServer = async () => {
     try {
+
       console.log("Starting MongoDB connection...");
 
       await connectDB();
 
       app.listen(PORT, () => {
-        console.log(`Server running on port ${PORT}`);
+        console.log(
+          `Server running on port ${PORT}`
+        );
       });
 
     } catch (error) {
-      console.error("Startup failed:", error.message);
+
+      console.error(
+        "Startup failed:",
+        error.message
+      );
+
       process.exit(1);
     }
   };
@@ -162,6 +318,7 @@ if (require.main === module) {
   startServer();
 }
 
-module.exports = app;
 
-// ─── Export for Vercel serverless ─────────────────────────────────────────────
+// ─── Export for Vercel Serverless ───────────────────────
+
+module.exports = app;
